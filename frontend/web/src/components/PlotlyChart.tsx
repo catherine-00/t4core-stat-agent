@@ -9,6 +9,10 @@ const PALETTE = ['#7ba39d', '#3f6661', '#b9ccc8', '#5f8b85', '#dce9e6', '#8a9794
 const FONT = 'Pretendard Variable, Pretendard, sans-serif';
 // 덤벨의 두 점을 잇는 선처럼 색으로 구분할 필요가 없는 보조 선
 const HELPER_COLOR = '#d3dbd9';
+// [NEW 12-12] 원 · 도넛 이름표는 조각 안에만. 이 크기(px)로도 안 들어가는 조각은 이름표를 숨깁니다 (이름은 오른쪽 범례에 있음).
+// 조각이 많을 때 이름표가 밖으로 뻗으며 원이 작아지던 것을 막습니다. 백엔드 모듈 5(draw_chart_renderers.py 의 PIE_TEXT_MIN)와 같은 값.
+// 백엔드가 이미 넣어 보내지만, 예전에 저장된 답변(History)도 같은 모양이 되도록 화면에서도 한 번 더 넣습니다.
+const PIE_TEXT_MIN = 10;
 // [NEW 12-04] 지도 차트의 바탕 파일(world_110m.json)은 이 앱이 직접 줍니다 (public/plotly-topojson, Natural Earth).
 // Plotly 는 지도 칸이 있으면 바탕을 그리지 않아도 이 파일을 받는데, 기본 주소(cdn.plot.ly)가 막힌 곳에서는 지도를 그리지 못했습니다.
 // 그림 저장(PNG · 관리자 보고서의 SVG)도 그린 차트의 설정을 이어받아 같은 주소를 씁니다.
@@ -65,6 +69,11 @@ function plainTraces(figure: PlotlyFigure, paint: ChartPaint | undefined, fontSi
   const { colors, slice, indices } = paintFigure(figure, paint);
   return data.map((trace, traceIndex) => {
     const themed: Trace = { ...trace, textfont: { family: FONT, size: fontSize, color: '#1e2928' } };
+    if (trace.type === 'pie') {
+      // [NEW 12-12] 원 · 도넛 이름표는 조각 안에 가로로만 (Plotly 기본값은 안 들어가면 밖으로 빼고 선을 긋습니다)
+      themed.textposition = 'inside';
+      themed.insidetextorientation = 'horizontal';
+    }
     if (slice) {
       themed.marker = { ...trace.marker, colors, line: { color: '#fff', width: 1 } };
       return themed;
@@ -101,7 +110,7 @@ function axis(value: unknown, fontSize: number) {
   };
 }
 
-function themeLayout(layout: Record<string, unknown>, width: number, height: number, fontSize: number, original: boolean, legend: boolean, polar: boolean) {
+function themeLayout(layout: Record<string, unknown>, width: number, height: number, fontSize: number, original: boolean, legend: boolean, polar: boolean, pie: boolean) {
   const { title: _title, width: _width, height: _height, annotations, xaxis, yaxis, showlegend: _showlegend, legend: _legend, ...rest } = layout;
   // 출처 글씨는 화면 아래에 따로 있으니 뺍니다.
   // 담백하게: 모듈 5의 화살표 주석(최대·최소·증감 표시)도 뺍니다. 화살표 없는 글씨(도넛 가운데 합계 등)는 남깁니다.
@@ -128,6 +137,8 @@ function themeLayout(layout: Record<string, unknown>, width: number, height: num
       : { orientation: 'v', x: 1.02, xanchor: 'left', y: 1, yanchor: 'top', font: { family: FONT, size: fontSize } },
     xaxis: axis(xaxis, fontSize),
     yaxis: axis(yaxis, fontSize),
+    // [NEW 12-12] 원 · 도넛: PIE_TEXT_MIN 으로도 안 들어가는 이름표는 숨김 (관리자의 '모듈 5 원본' 보기는 받은 그대로)
+    ...(pie && !original ? { uniformtext: { minsize: PIE_TEXT_MIN, mode: 'hide' } } : {}),
   };
 }
 
@@ -178,7 +189,8 @@ export function PlotlyChart({ figure, width, height, scale = 1, chartType, paint
           const showLegend = original ? (layout.showlegend as boolean | undefined) ?? legendItems > 0 : plotlyLegend && legendItems > 0;
           const traces = original ? originalTraces((target.data ?? []) as Trace[], fontSize) : plainTraces(target, paint, fontSize);
           const polar = ((target.data ?? []) as Trace[]).some((trace) => String(trace.type ?? '').includes('polar'));
-          return Plotly.newPlot(element, traces, themeLayout(layout, width, height, fontSize, original, showLegend, polar), PLOT_CONFIG);
+          const pie = ((target.data ?? []) as Trace[]).some((trace) => trace.type === 'pie');
+          return Plotly.newPlot(element, traces, themeLayout(layout, width, height, fontSize, original, showLegend, polar, pie), PLOT_CONFIG);
         };
         try {
           await draw(copy);

@@ -24,6 +24,11 @@ from .draw_chart_schema import CHART_TYPES
 REMAINDER_COLOR = "#7D8694"        # [NEW 11-27] 원 · 도넛의 '그 외' 조각 (하얀 글자가 읽히는 진한 회색. 대비 3.7:1)
 # [NEW 11-27] 원 · 도넛 조각 안의 글자: 하얀색 + 옅은 그림자 (밝은 조각색 위에서도 읽히게). 조각 밖 글자는 기본(어두운 색) 그대로
 PIE_INSIDE_TEXT = {"color": "white", "shadow": "0px 0px 3px rgba(0,0,0,0.45)"}
+# [NEW 12-12] 원 · 도넛 이름표는 조각 안에만. 이 크기(px)로 줄여도 안 들어가는 조각은 이름표를 숨김 (이름은 범례 · 마우스 설명에 남음).
+#   조각이 많을 때 이름표가 밖으로 뻗어 나가며 원이 작아지던 것을 막는다.
+#   Plotly 는 보이는 이름표를 모두 같은 크기로 맞추므로 8 이면 큰 조각 글자까지 작아짐 → 10 (화면 글자 11px 와 비슷하게 읽힘.
+#   좁은 화면의 8px 글자도 이름표만은 10px 로 그려짐)
+PIE_TEXT_MIN = 10
 SIGNED_BAR_MEASURES = ("change", "growth_rate", "diff", "combine")     # [NEW 11-27] 증감 · 증감률 · 차이 · 합산 막대는 부호별 색
 UP_COLOR, DOWN_COLOR = SERIES_COLORS[0], SERIES_COLORS[1]   # 늘어남 파랑 · 줄어듦 빨강
 
@@ -205,12 +210,15 @@ def _pie(df, content, displays, hole=0.0):
     raw = [None if is_missing(v) else v for v in df[v_col]]
     trace = go.Pie(labels=labels, values=[scaled(v, d) for v in raw], hole=hole, sort=False, direction="clockwise",
                    textinfo="label+percent", insidetextfont=PIE_INSIDE_TEXT, customdata=[fmt(v, d) for v in raw],
+                   # [NEW 12-12] 이름표는 조각 안에 가로로만 (이전: 기본값 auto — 안 들어가면 밖으로 빼고 선을 그음)
+                   textposition="inside", insidetextorientation="horizontal",
                    hovertemplate="%{label}<br>%{customdata} (%{percent})<extra></extra>")
     if rest := content.options.get("remainder_label"):
         # [NEW 11-27] 전체 대비 부분 비중의 '그 외' 조각(모듈 3 이 100% − 부분 합으로 만든 것)은 회색. 부분은 계열 색 순서대로
         parts = iter(SERIES_COLORS)
         trace.marker.colors = [REMAINDER_COLOR if name == rest else next(parts, SERIES_COLORS[0]) for name in labels]
-    layout = {}
+    # [NEW 12-12] PIE_TEXT_MIN 까지 줄여도 안 들어가는 이름표는 숨김
+    layout = {"uniformtext": {"minsize": PIE_TEXT_MIN, "mode": "hide"}}
     if hole and (center := content.options.get("center_text")):
         layout["annotations"] = [{"text": center, "x": 0.5, "y": 0.5, "xref": "paper", "yref": "paper",
                                   "showarrow": False, "font": {"size": 14}}]
